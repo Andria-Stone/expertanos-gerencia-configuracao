@@ -147,16 +147,6 @@ expertanos-gerencia-configuracao/
     └── RelatórioStatus/
 ```
 
-### 🔌 API
-
-| Método | Rota | O que faz |
-|---|---|---|
-| `GET` | `/api/health` | Verifica se o servidor está no ar |
-| `GET` | `/api/state` | Retorna os dados salvos |
-| `PUT` | `/api/state` | Salva os dados enviados pelo frontend |
-
----
-
 ## ✨ Funcionalidades
 
 | | Funcionalidade | Situação |
