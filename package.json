@@ -1,0 +1,16 @@
+{
+  "name": "expertanos",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Expertanos - Sistema de Organização e Acompanhamento de Estudos (Express + SQLite nativo do Node)",
+  "main": "back-end/server.js",
+  "scripts": {
+    "start": "node back-end/server.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
