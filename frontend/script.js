@@ -50,22 +50,94 @@ function defaultState() {
   };
 }
 
-function loadState() {
+// O estado agora é carregado e salvo no servidor (Express + SQLite).
+// A fila garante que gravações rápidas não sejam salvas fora de ordem.
+let backendAvailable = true;
+let saveErrorShown = false;
+let pendingSnapshot = null;   // último estado ainda não salvo
+let saving = false;
+let retryTimer = null;
+let retryDelay = 1000;        // começa em 1s e dobra até 30s
+
+async function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaultState();
-    const parsed = JSON.parse(raw);
-    return Object.assign(defaultState(), parsed);
+    const response = await fetch('/api/state');
+    if (!response.ok) throw new Error(`Erro HTTP ${response.status}`);
+
+    const parsed = await response.json();
+    const defaults = defaultState();
+    return {
+      ...defaults,
+      ...parsed,
+      week: { ...defaults.week, ...(parsed.week || {}) }
+    };
   } catch (e) {
-    console.warn('Falha ao ler estado salvo, iniciando do zero.', e);
+    // Se não deu pra ler o banco, não salvamos nada para não sobrescrever
+    // os dados reais com o estado padrão.
+    backendAvailable = false;
+    console.error('Não foi possível carregar os dados do servidor.', e);
+    alert('Não foi possível conectar ao servidor. Inicie o projeto pelo comando npm start e acesse http://localhost:3000.');
     return defaultState();
   }
 }
+
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  if (!backendAvailable) return;
+  pendingSnapshot = JSON.stringify(state);
+  flushSave();
 }
 
-let state = loadState();
+async function flushSave() {
+  if (saving || retryTimer || pendingSnapshot === null) return;
+  saving = true;
+  const snapshot = pendingSnapshot;
+  pendingSnapshot = null;
+
+  try {
+    const response = await fetch('/api/state', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: snapshot
+    });
+    if (!response.ok) throw new Error(`Erro HTTP ${response.status}`);
+
+    // Deu certo: zera o controle de erro.
+    retryDelay = 1000;
+    if (saveErrorShown) {
+      saveErrorShown = false;
+      console.info('Conexão com o servidor restabelecida. Dados salvos.');
+    }
+  } catch (e) {
+    console.error('Falha ao salvar os dados no banco de dados. Tentando de novo...', e);
+    // Se nada mais novo chegou, tenta de novo com o mesmo estado.
+    if (pendingSnapshot === null) pendingSnapshot = snapshot;
+    if (!saveErrorShown) {
+      saveErrorShown = true;
+      alert('Ocorreu um erro ao salvar. Confira se o servidor continua em execução — o site vai tentar salvar de novo automaticamente.');
+    }
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      flushSave();
+    }, retryDelay);
+    retryDelay = Math.min(retryDelay * 2, 30000);
+  } finally {
+    saving = false;
+  }
+
+  // Se o estado mudou enquanto salvava, salva a versão mais nova.
+  if (!retryTimer) flushSave();
+}
+
+// Avisa antes de fechar a aba se ainda tem coisa sem salvar.
+window.addEventListener('beforeunload', (e) => {
+  if (backendAvailable && (pendingSnapshot !== null || saving)) {
+    e.preventDefault();
+    e.returnValue = '';
+  }
+});
+
+// O script é carregado como módulo para permitir aguardar a leitura do banco.
+let state = await loadState();
 
 /* ---------- Utilidades de data ---------- */
 function todayKey(d = new Date()) {
